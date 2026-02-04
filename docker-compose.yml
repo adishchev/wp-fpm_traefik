@@ -1,0 +1,98 @@
+volumes:
+    wordpress-data:
+    mariadb-data:
+ 
+networks:
+    traefik:
+        external: true
+    backend:
+        external: false
+
+services:
+    database:
+        image: ${MARIADB_IMAGE_TAG}
+        restart: unless-stopped
+        volumes:
+            - mariadb-data:/var/lib/mysql
+        environment:
+            MARIADB_DATABASE: ${WORDPRESS_DB_NAME}
+            MARIADB_USER: ${WORDPRESS_DB_USER}
+            MARIADB_PASSWORD: ${WORDPRESS_DB_PASSWORD}
+            MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD}
+        networks:
+            - backend
+        healthcheck:
+            test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+            interval: 10s
+            timeout: 5s
+            retries: 3
+            start_period: 60s
+ 
+    wordpress:
+        image: ${WORDPRESS_IMAGE_TAG}
+        volumes:
+            - wordpress-data:/var/www/html
+            - ./public/wp-content:/var/www/html/wp-content
+            - ./config/uploads.ini:/usr/local/etc/php/conf.d/uploads.ini
+        # user: "${UID}:${GID}"
+        restart: unless-stopped
+        environment:
+            WORDPRESS_DB_HOST: database
+            WORDPRESS_DB_NAME: ${WORDPRESS_DB_NAME}
+            WORDPRESS_DB_USER: ${WORDPRESS_DB_USER}
+            WORDPRESS_DB_PASSWORD: ${WORDPRESS_DB_PASSWORD}
+            WORDPRESS_TABLE_PREFIX: ${WORDPRESS_TABLE_PREFIX:-wp_}
+        networks:
+            - backend
+            - traefik
+        healthcheck:
+            # test: ["CMD-SHELL", "curl --silent --fail http://localhost:9000/wp-login.php || exit 1"]
+            interval: 30s
+            timeout: 3s
+            retries: 3
+            start_period: 60s
+        depends_on:
+            database:
+                condition: service_healthy
+
+    nginx:
+        image: ${NGINX_IMAGE_TAG}
+        restart: unless-stopped
+        volumes:
+            - wordpress-data:/var/www/html
+            - ./public/wp-content:/var/www/html/wp-content
+            - ./nginx/default.conf:/etc/nginx/conf.d/default.conf
+        networks:
+            - backend
+            - traefik
+        labels:
+            - traefik.enable=true
+            - traefik.http.routers.${TRAEFIK_NAME}.rule=Host(`${WORDPRESS_HOSTNAME}`)
+            - traefik.http.services.${TRAEFIK_NAME}.loadbalancer.server.port=80
+        depends_on:
+            - wordpress
+            # wordpress:
+            #     condition: service_healthy
+
+        
+    wp-cli:
+        image: wordpress:cli-php8.3
+        volumes:
+            - wordpress-data:/var/www/html
+            - ./public/wp-content:/var/www/html/wp-content
+        user: 33:33
+        environment:
+            WORDPRESS_DB_HOST: database
+            WORDPRESS_DB_NAME: ${WORDPRESS_DB_NAME}
+            WORDPRESS_DB_USER: ${WORDPRESS_DB_USER}
+            WORDPRESS_DB_PASSWORD: ${WORDPRESS_DB_PASSWORD}
+            WORDPRESS_TABLE_PREFIX: ${WORDPRESS_TABLE_PREFIX:-wp_}
+        entrypoint: wp    
+        command: "--info"
+        networks:
+            - backend
+        depends_on:
+            - wordpress
+            - database
+    
+
