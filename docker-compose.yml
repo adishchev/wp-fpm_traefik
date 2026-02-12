@@ -32,9 +32,9 @@ services:
         image: ${WORDPRESS_IMAGE_TAG}
         volumes:
             - wordpress-data:/var/www/html
-            - ./public/wp-content:/var/www/html/wp-content
-            - ./config/uploads.ini:/usr/local/etc/php/conf.d/uploads.ini
-        # user: "${UID}:${GID}"
+            - ./public:/var/www/html
+            - ./config/php/docker-healthcheck.php:/var/www/html/docker-healthcheck.php
+            - ./config/php/uploads.ini:/usr/local/etc/php/conf.d/uploads.ini
         restart: unless-stopped
         environment:
             WORDPRESS_DB_HOST: database
@@ -46,11 +46,11 @@ services:
             - backend
             - traefik
         healthcheck:
-            # test: ["CMD-SHELL", "curl --silent --fail http://localhost:9000/wp-login.php || exit 1"]
+            test: ["CMD-SHELL", "php -r 'if (file_get_contents(\"docker-healthcheck.php\") === false) exit(1);'"]
             interval: 30s
-            timeout: 3s
+            timeout: 30s
             retries: 3
-            start_period: 60s
+            start_period: 10s
         depends_on:
             database:
                 condition: service_healthy
@@ -60,39 +60,45 @@ services:
         restart: unless-stopped
         volumes:
             - wordpress-data:/var/www/html
-            - ./public/wp-content:/var/www/html/wp-content
-            - ./nginx/default.conf:/etc/nginx/conf.d/default.conf
+            - ./public:/var/www/html
+            - ./config/nginx/default.conf:/etc/nginx/conf.d/default.conf
         networks:
             - backend
             - traefik
+        healthcheck:
+            test: ["CMD", "curl", "--fail", "http://localhost/"]
+            interval: 5s
+            timeout: 2s
+            retries: 3
+            start_period: 5s
         labels:
             - traefik.enable=true
             - traefik.http.routers.${TRAEFIK_NAME}.rule=Host(`${WORDPRESS_HOSTNAME}`)
             - traefik.http.services.${TRAEFIK_NAME}.loadbalancer.server.port=80
         depends_on:
-            - wordpress
-            # wordpress:
-            #     condition: service_healthy
+            wordpress:
+                condition: service_healthy
 
         
-    wp-cli:
-        image: wordpress:cli-php8.3
-        volumes:
-            - wordpress-data:/var/www/html
-            - ./public/wp-content:/var/www/html/wp-content
-        user: 33:33
-        environment:
-            WORDPRESS_DB_HOST: database
-            WORDPRESS_DB_NAME: ${WORDPRESS_DB_NAME}
-            WORDPRESS_DB_USER: ${WORDPRESS_DB_USER}
-            WORDPRESS_DB_PASSWORD: ${WORDPRESS_DB_PASSWORD}
-            WORDPRESS_TABLE_PREFIX: ${WORDPRESS_TABLE_PREFIX:-wp_}
-        entrypoint: wp    
-        command: "--info"
-        networks:
-            - backend
-        depends_on:
-            - wordpress
-            - database
+    # wp-cli:
+    #    image: ${WPCLI_IMAGE_TAG}
+    #    init: false 
+    #    restart: no
+    #    volumes:
+    #        - wordpress-data:/var/www/html
+    #        - ./public/wp-content:/var/www/html/wp-content
+    #    environment:
+    #        WORDPRESS_DB_HOST: database
+    #        WORDPRESS_DB_NAME: ${WORDPRESS_DB_NAME}
+    #        WORDPRESS_DB_USER: ${WORDPRESS_DB_USER}
+    #        WORDPRESS_DB_PASSWORD: ${WORDPRESS_DB_PASSWORD}
+    #        WORDPRESS_TABLE_PREFIX: ${WORDPRESS_TABLE_PREFIX:-wp_}
+    #    entrypoint: wp    
+    #    command: "--info"
+    #    networks:
+    #        - backend
+    #    depends_on:
+    #        - wordpress
+    #        - database
     
 

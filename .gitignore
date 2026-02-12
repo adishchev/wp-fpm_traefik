@@ -1,3 +1,7 @@
-/public
-*.gz
-.env
+/*
+
+!.env-example
+!docker-compose.yml
+!REAME.md
+
+!config/
